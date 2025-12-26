@@ -1,0 +1,621 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { ChevronLeft, ChevronRight, Heart, Camera, Save, Image as ImageIcon, Download, Upload, Sun, Cloud, CloudRain, Zap, Smile, Sparkles, RefreshCw, Flame } from 'lucide-react';
+
+// --- IndexedDB Helper Functions ---
+const DB_NAME = 'HeartDiaryDB_100Days';
+const STORE_NAME = 'entries';
+const DB_VERSION = 1;
+
+const openDB = () => {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => resolve(request.result);
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'date' });
+      }
+    };
+  });
+};
+
+const dbSaveEntry = async (entry) => {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORE_NAME], 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.put(entry);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+};
+
+const dbGetEntries = async () => {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORE_NAME], 'readonly');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.getAll();
+    request.onsuccess = () => {
+      const entriesMap = {};
+      request.result.forEach(item => {
+        entriesMap[item.date] = item;
+      });
+      resolve(entriesMap);
+    };
+    request.onerror = () => reject(request.error);
+  });
+};
+
+const dbDeleteEntry = async (dateKey) => {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction([STORE_NAME], 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.delete(dateKey);
+    request.onsuccess = () => resolve();
+    request.onerror = () => reject(request.error);
+  });
+};
+
+// --- Predefined Data ---
+// 선생님 요청대로 '화나요' 추가 (불꽃 아이콘)
+const MOODS = [
+  { id: 'happy', icon: Sun, color: 'text-orange-500', bg: 'bg-orange-100', label: '신나요' },
+  { id: 'calm', icon: Cloud, color: 'text-sky-500', bg: 'bg-sky-100', label: '평온해요' },
+  { id: 'sad', icon: CloudRain, color: 'text-blue-600', bg: 'bg-blue-100', label: '우울해요' },
+  { id: 'angry', icon: Zap, color: 'text-yellow-500', bg: 'bg-yellow-100', label: '짜증나요' },
+  { id: 'furious', icon: Flame, color: 'text-red-500', bg: 'bg-red-100', label: '화나요' },
+  { id: 'proud', icon: Smile, color: 'text-pink-500', bg: 'bg-pink-100', label: '뿌듯해요' },
+];
+
+// --- 50 Writing Prompts for Elementary Students ---
+const PROMPTS = [
+  "오늘 급식 중에 가장 맛있었던 반찬은?",
+  "오늘 나를 가장 크게 웃게 만든 친구는 누구인가요?",
+  "수업 시간에 배운 것 중 딱 하나만 기억한다면?",
+  "집에 가는 길에 본 가장 예쁜 풍경은 무엇이었나요?",
+  "오늘 나에게 해주고 싶은 칭찬 한마디!",
+  "내일 아침에 눈을 떴을 때 어떤 일이 일어나길 바라나요?",
+  "오늘 친구에게 들은 말 중 가장 기분 좋았던 말은?",
+  "내가 만약 선생님이 된다면 어떤 수업을 하고 싶나요?",
+  "지금 당장 먹고 싶은 간식은 무엇인가요?",
+  "나에게 투명 인간이 되는 초능력이 생긴다면?",
+  "오늘 가장 고마웠던 사람은 누구인가요?",
+  "주말에 가족들과 꼭 하고 싶은 일이 있나요?",
+  "나의 장점 3가지를 적어볼까요?",
+  "오늘 학교에서 있었던 일 중 가장 신기했던 일은?",
+  "타임머신을 타고 미래로 간다면 몇 살의 나를 만나고 싶나요?",
+  "내가 가장 좋아하는 색깔과 그 이유는?",
+  "오늘 밤 꿈속에서 만나고 싶은 사람이 있나요?",
+  "지금 내 기분을 날씨로 표현한다면?",
+  "우리 반 친구들 중 칭찬해주고 싶은 친구가 있나요?",
+  "내가 가장 좋아하는 동물은 무엇이고, 왜 좋아하나요?",
+  "나만의 스트레스 해소법이 있다면 무엇인가요?",
+  "최근에 읽은 책(또는 웹툰) 중에 친구에게 추천하고 싶은 것은?",
+  "내가 세상에서 제일 잘하는 요리(라면 포함!)는?",
+  "무인도에 딱 3가지만 가져갈 수 있다면 무엇을 챙길까요?",
+  "오늘 들었던 노래 중 귓가에 맴도는 곡이 있나요?",
+  "내가 가장 좋아하는 계절은 언제인가요?",
+  "10년 뒤 나의 모습은 어떨지 상상해 볼까요?",
+  "오늘 부모님께 드리고 싶은 말씀이 있다면?",
+  "내가 가진 물건 중 가장 소중한 보물 1호는?",
+  "오늘 체육 시간에 가장 기억에 남는 장면은?",
+  "내 별명 중에 가장 마음에 드는 것은 무엇인가요?",
+  "지금 당장 떠나고 싶은 여행지는 어디인가요?",
+  "나를 동물에 비유한다면 어떤 동물일까요?",
+  "오늘 실수한 일이 있다면, 어떻게 해결했나요?",
+  "내가 생각하는 '진정한 친구'란 어떤 친구일까요?",
+  "오늘 하루를 색깔로 칠한다면 무슨 색일까요?",
+  "유튜브 크리에이터가 된다면 어떤 영상을 만들고 싶나요?",
+  "내가 가장 존경하는 인물(위인, 가족 등)은 누구인가요?",
+  "내 짝꿍의 장점을 하나만 찾아볼까요?",
+  "오늘 급식 메뉴를 내가 정할 수 있다면 무엇으로 할까요?",
+  "비 오는 날 창밖을 보며 무슨 생각을 했나요?",
+  "내가 가장 행복하다고 느끼는 순간은 언제인가요?",
+  "오늘 숙제가 없다면 저녁에 무엇을 하며 놀까요?",
+  "나에게 100만 원이 생긴다면 어디에 쓰고 싶나요?",
+  "오늘 새로 알게 된 사실이 있나요?",
+  "내가 학교에서 가장 좋아하는 장소는 어디인가요?",
+  "잠들기 전에 항상 하는 습관이 있나요?",
+  "1년 전의 나에게 해주고 싶은 말이 있다면?",
+  "오늘 하루 점수를 매긴다면 몇 점을 주고 싶나요?",
+  "내일의 나에게 보내는 응원 메시지!"
+];
+
+// --- Main Component ---
+
+export default function HeartDiaryApp() {
+  const [currentDate, setCurrentDate] = useState(new Date());
+  const [selectedDate, setSelectedDate] = useState(null);
+  const [entries, setEntries] = useState({});
+  const [viewMode, setViewMode] = useState('calendar'); 
+  const [isLoading, setIsLoading] = useState(true);
+  const [showConfetti, setShowConfetti] = useState(false);
+  
+  // Writing State
+  const [line1, setLine1] = useState('');
+  const [line2, setLine2] = useState('');
+  const [line3, setLine3] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [mood, setMood] = useState('happy'); // Default mood
+  const [promptPlaceholder, setPromptPlaceholder] = useState("오늘 가장 기억에 남는 일은?");
+
+  const fileInputRef = useRef(null);
+  const backupInputRef = useRef(null);
+
+  useEffect(() => {
+    loadEntries();
+  }, []);
+
+  // Confetti Effect Timer
+  useEffect(() => {
+    if (showConfetti) {
+      const timer = setTimeout(() => setShowConfetti(false), 3000);
+      return () => clearTimeout(timer);
+    }
+  }, [showConfetti]);
+
+  const loadEntries = async () => {
+    try {
+      setIsLoading(true);
+      const loadedEntries = await dbGetEntries();
+      setEntries(loadedEntries);
+    } catch (error) {
+      console.error("Failed to load entries:", error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const compressImage = (file) => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const img = new Image();
+        img.onload = () => {
+          const canvas = document.createElement('canvas');
+          const MAX_WIDTH = 1024; 
+          let width = img.width;
+          let height = img.height;
+
+          if (width > MAX_WIDTH) {
+            height *= MAX_WIDTH / width;
+            width = MAX_WIDTH;
+          }
+
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, width, height);
+          
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+          resolve(dataUrl);
+        };
+        img.src = event.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const getDaysInMonth = (date) => new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const getFirstDayOfMonth = (date) => new Date(date.getFullYear(), date.getMonth(), 1).getDay();
+  const formatDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+  const changeMonth = (offset) => {
+    setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + offset, 1));
+    setSelectedDate(null);
+  };
+
+  const handleDateClick = (day) => {
+    const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    setSelectedDate(dateStr);
+    
+    if (entries[dateStr]) {
+      setLine1(entries[dateStr].line1 || '');
+      setLine2(entries[dateStr].line2 || '');
+      setLine3(entries[dateStr].line3 || '');
+      setPhoto(entries[dateStr].photo);
+      setMood(entries[dateStr].mood || 'happy');
+      setViewMode('view');
+    } else {
+      setLine1('');
+      setLine2('');
+      setLine3('');
+      setPhoto(null);
+      setMood('happy');
+      setPromptPlaceholder("오늘 가장 기억에 남는 일은?");
+      setViewMode('write');
+    }
+  };
+
+  const handlePhotoUpload = async (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      try {
+        const compressedPhoto = await compressImage(file);
+        setPhoto(compressedPhoto);
+      } catch (error) {
+        alert("사진을 처리하는 데 실패했습니다.");
+      }
+    }
+  };
+
+  const getRandomPrompt = () => {
+    const random = PROMPTS[Math.floor(Math.random() * PROMPTS.length)];
+    setPromptPlaceholder(random);
+  };
+
+  const saveEntry = async () => {
+    if (!line1 && !line2 && !line3 && !photo) {
+      alert("내용을 조금만 더 적어볼까요? 😊");
+      return;
+    }
+
+    const newEntry = {
+      date: selectedDate,
+      line1,
+      line2,
+      line3,
+      photo,
+      mood,
+      timestamp: new Date().toISOString()
+    };
+
+    try {
+      await dbSaveEntry(newEntry);
+      setEntries(prev => ({ ...prev, [selectedDate]: newEntry }));
+      setShowConfetti(true); // Trigger animation
+      setTimeout(() => setViewMode('calendar'), 1500); // Delay for animation
+    } catch (error) {
+      alert("저장에 실패했습니다. 용량이 부족할 수 있습니다.");
+    }
+  };
+
+  const deleteEntry = async () => {
+    if (window.confirm('정말 이 소중한 추억을 지울까요?')) {
+      try {
+        await dbDeleteEntry(selectedDate);
+        const newEntries = { ...entries };
+        delete newEntries[selectedDate];
+        setEntries(newEntries);
+        setViewMode('calendar');
+      } catch (error) {
+        alert("삭제 중 오류가 발생했습니다.");
+      }
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    const dataStr = JSON.stringify(entries);
+    const blob = new Blob([dataStr], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `my_heart_diary_${formatDate(new Date())}.json`;
+    link.click();
+  };
+
+  const handleRestoreBackup = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const importedData = JSON.parse(event.target.result);
+        for (const key in importedData) {
+          await dbSaveEntry(importedData[key]);
+        }
+        await loadEntries();
+        alert("일기장이 짠! 하고 돌아왔어요 ✨");
+      } catch (error) {
+        alert("백업 파일이 아닌 것 같아요 😢");
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  // --- Render Components ---
+
+  const renderCalendar = () => {
+    const daysInMonth = getDaysInMonth(currentDate);
+    const firstDay = getFirstDayOfMonth(currentDate);
+    const blanks = Array(firstDay).fill(null);
+    const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+    const totalSlots = [...blanks, ...days];
+    const totalEntriesCount = Object.keys(entries).length;
+
+    return (
+      <div className="p-4 flex flex-col h-full animate-in fade-in zoom-in duration-300">
+        {/* Header */}
+        <div className="flex justify-between items-center mb-6 bg-rose-100/50 p-4 rounded-3xl border-2 border-rose-100 shadow-sm backdrop-blur-sm">
+          <button onClick={() => changeMonth(-1)} className="p-2 hover:bg-white rounded-full transition text-rose-400">
+            <ChevronLeft size={28} />
+          </button>
+          <div className="text-center">
+            <h2 className="text-3xl font-bold text-rose-600 font-gamja">
+              {currentDate.getFullYear()}년 {currentDate.getMonth() + 1}월
+            </h2>
+            <p className="text-rose-400 text-sm font-gamja">매일매일 성장하는 나 🌱</p>
+          </div>
+          <button onClick={() => changeMonth(1)} className="p-2 hover:bg-white rounded-full transition text-rose-400">
+            <ChevronRight size={28} />
+          </button>
+        </div>
+
+        {/* Grid */}
+        <div className="grid grid-cols-7 gap-3 mb-6">
+          {['일', '월', '화', '수', '목', '금', '토'].map((d, i) => (
+            <div key={d} className={`text-center font-bold font-gamja text-lg ${i === 0 ? 'text-rose-500' : 'text-slate-500'}`}>
+              {d}
+            </div>
+          ))}
+          
+          {totalSlots.map((day, index) => {
+            if (!day) return <div key={`blank-${index}`} className="aspect-square" />;
+            
+            const dateStr = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            const entry = entries[dateStr];
+            const isToday = formatDate(new Date()) === dateStr;
+            const moodData = entry ? MOODS.find(m => m.id === entry.mood) : null;
+
+            return (
+              <button
+                key={day}
+                onClick={() => handleDateClick(day)}
+                className={`
+                  aspect-square rounded-2xl flex flex-col items-center justify-start pt-1 relative transition-all duration-300 transform hover:scale-110
+                  ${isToday ? 'bg-rose-50 border-2 border-rose-300 shadow-md ring-2 ring-rose-100' : 'bg-white border-b-4 border-slate-100 hover:border-rose-200'}
+                `}
+              >
+                <span className={`text-base font-bold font-gamja ${isToday ? 'text-rose-600' : 'text-slate-600'}`}>{day}</span>
+                {entry && (
+                  <div className="mt-0.5 animate-bounce-gentle">
+                    {/* Display Mood Icon small inside Heart or just Heart */}
+                    <div className="relative">
+                      <Heart className="w-7 h-7 text-rose-400 fill-rose-400 drop-shadow-sm" />
+                      {moodData && (
+                        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 text-white">
+                           {/* Mini indicator if needed, but keeping it simple heart is cleaner */}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        
+        {/* Footer */}
+        <div className="mt-auto bg-white/60 p-4 rounded-3xl border border-rose-100 backdrop-blur-sm">
+          <div className="flex justify-between items-center mb-3">
+             <div className="flex items-center gap-2">
+               <Heart className="text-rose-500 fill-rose-500 animate-pulse" size={20} />
+               <span className="font-gamja text-xl text-slate-600">내 마음 창고: <strong className="text-rose-500">{totalEntriesCount}</strong>개</span>
+             </div>
+             <span className="font-gamja text-slate-400 text-sm">100일 챌린지!</span>
+          </div>
+
+          <div className="flex gap-2">
+            <button onClick={handleDownloadBackup} className="flex-1 py-3 bg-slate-100 rounded-xl font-gamja text-slate-600 hover:bg-slate-200 transition flex items-center justify-center gap-2">
+              <Download size={18} /> 백업하기
+            </button>
+            <button onClick={() => backupInputRef.current.click()} className="flex-1 py-3 bg-slate-100 rounded-xl font-gamja text-slate-600 hover:bg-slate-200 transition flex items-center justify-center gap-2">
+              <Upload size={18} /> 불러오기
+            </button>
+            <input type="file" ref={backupInputRef} onChange={handleRestoreBackup} accept=".json" className="hidden" />
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderWrite = () => (
+    <div className="p-4 h-full flex flex-col bg-rose-50/50 min-h-screen font-gamja">
+      <div className="flex justify-between items-center mb-4">
+        <button onClick={() => setViewMode('calendar')} className="p-2 bg-white rounded-full shadow-sm text-slate-500 hover:text-rose-500 transition">
+          <ChevronLeft size={28} />
+        </button>
+        <h2 className="text-2xl font-bold text-slate-700">{selectedDate}의 나</h2>
+        <div className="w-10"></div>
+      </div>
+
+      <div className="bg-white p-5 rounded-[2rem] shadow-xl flex-1 flex flex-col gap-5 border border-rose-100 overflow-y-auto">
+        
+        {/* Mood Selector */}
+        <div className="bg-slate-50 p-4 rounded-2xl">
+          <p className="text-center text-slate-500 mb-3 text-lg">오늘 나의 마음 날씨는?</p>
+          <div className="grid grid-cols-6 gap-1"> {/* grid로 변경하여 6개 배치 최적화 */}
+            {MOODS.map((m) => {
+              const Icon = m.icon;
+              const isSelected = mood === m.id;
+              return (
+                <button
+                  key={m.id}
+                  onClick={() => setMood(m.id)}
+                  className={`flex flex-col items-center gap-1 p-2 rounded-xl transition-all duration-200 ${isSelected ? `${m.bg} scale-110 shadow-sm ring-2 ring-offset-1 ring-rose-200` : 'hover:bg-slate-100 opacity-60 hover:opacity-100'}`}
+                >
+                  <Icon className={`w-8 h-8 ${m.color}`} />
+                  <span className="text-[10px] sm:text-xs text-slate-500 whitespace-nowrap">{m.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Photo Section */}
+        <div 
+          onClick={() => fileInputRef.current.click()}
+          className="w-full aspect-video bg-slate-100 rounded-2xl flex items-center justify-center cursor-pointer overflow-hidden relative group border-2 border-dashed border-slate-200 hover:border-rose-300 hover:bg-rose-50 transition-colors"
+        >
+          {photo ? (
+            <img src={photo} alt="Diary" className="w-full h-full object-cover transform transition group-hover:scale-105" />
+          ) : (
+            <div className="flex flex-col items-center text-slate-400 group-hover:text-rose-400 transition">
+              <Camera size={48} className="mb-2" />
+              <span className="text-lg">오늘의 찰나 기록하기 📸</span>
+            </div>
+          )}
+          <input type="file" ref={fileInputRef} onChange={handlePhotoUpload} accept="image/*" className="hidden" />
+        </div>
+
+        {/* Prompt Button */}
+        <button 
+          onClick={getRandomPrompt}
+          className="flex items-center justify-center gap-2 text-rose-500 bg-rose-50 py-2 rounded-xl text-lg hover:bg-rose-100 transition"
+        >
+          <Sparkles size={18} />
+          <span>글감 요정! 뭘 쓸지 알려줘</span>
+        </button>
+
+        {/* 3 Lines Input */}
+        <div className="flex flex-col gap-3">
+          {[
+            { val: line1, set: setLine1, num: 1, ph: promptPlaceholder },
+            { val: line2, set: setLine2, num: 2, ph: "그때 내 마음은 어땠나요?" },
+            { val: line3, set: setLine3, num: 3, ph: "내일의 나에게 파이팅 한마디!" }
+          ].map((field) => (
+            <div key={field.num} className="flex items-center gap-3 bg-slate-50 p-2 rounded-2xl border border-slate-100 focus-within:ring-2 focus-within:ring-rose-200 transition">
+              <span className="w-8 h-8 rounded-full bg-rose-200 text-rose-600 flex items-center justify-center font-bold text-xl shrink-0 font-gamja">{field.num}</span>
+              <input 
+                value={field.val}
+                onChange={(e) => field.set(e.target.value)}
+                placeholder={field.ph}
+                className="flex-1 bg-transparent border-none outline-none text-slate-700 placeholder-slate-400 font-gamja text-xl"
+              />
+            </div>
+          ))}
+        </div>
+
+        <button 
+          onClick={saveEntry}
+          className="mt-auto w-full bg-rose-400 text-white py-4 rounded-2xl font-bold text-2xl hover:bg-rose-500 shadow-lg shadow-rose-200 flex items-center justify-center gap-2 transition transform active:scale-95"
+        >
+          <Save size={24} />
+          저장하고 하트 뿅!
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderView = () => {
+    const entryMood = MOODS.find(m => m.id === mood) || MOODS[0];
+    const MoodIcon = entryMood.icon;
+
+    return (
+      <div className="p-4 h-full flex flex-col bg-rose-50/50 min-h-screen font-gamja">
+       <div className="flex justify-between items-center mb-6">
+        <button onClick={() => setViewMode('calendar')} className="p-2 bg-white rounded-full shadow-sm text-slate-500 hover:text-rose-500 transition">
+          <ChevronLeft size={28} />
+        </button>
+        <div className="flex items-center gap-2">
+            <span className="text-2xl font-bold text-slate-700">{selectedDate}</span>
+        </div>
+        <button onClick={deleteEntry} className="p-2 bg-white rounded-full shadow-sm text-rose-300 hover:text-red-500 hover:bg-red-50 transition">
+            <span className="text-sm font-bold">삭제</span>
+        </button>
+      </div>
+
+      <div className="bg-white p-6 rounded-[2rem] shadow-xl flex-1 overflow-y-auto border border-rose-100 relative">
+        {/* Mood Stamp */}
+        <div className={`absolute top-6 right-6 p-2 rounded-2xl ${entryMood.bg} flex flex-col items-center rotate-6 shadow-sm`}>
+            <MoodIcon className={`w-8 h-8 ${entryMood.color}`} />
+            <span className={`text-xs font-bold ${entryMood.color} mt-1`}>{entryMood.label}</span>
+        </div>
+
+        {photo ? (
+          <div className="w-full aspect-video rounded-2xl overflow-hidden shadow-md mb-8 ring-4 ring-white">
+            <img src={photo} alt="Diary" className="w-full h-full object-cover" />
+          </div>
+        ) : (
+          <div className="w-full py-12 bg-slate-50 rounded-2xl mb-8 flex flex-col items-center justify-center text-slate-300 border-2 border-dashed border-slate-200">
+            <ImageIcon size={48} className="opacity-40" />
+            <span className="text-lg mt-2">사진 없는 날도 괜찮아!</span>
+          </div>
+        )}
+
+        <div className="space-y-6">
+          {[
+            { icon: "🌱", text: line1, color: "bg-green-50" },
+            { icon: "☁️", text: line2, color: "bg-sky-50" },
+            { icon: "✨", text: line3, color: "bg-yellow-50" }
+          ].map((item, idx) => (
+            <div key={idx} className={`flex gap-4 p-5 ${item.color} rounded-2xl items-center shadow-sm`}>
+                <span className="text-3xl shrink-0 filter drop-shadow-sm">{item.icon}</span>
+                <p className={`font-medium text-xl leading-relaxed ${item.text ? 'text-slate-700' : 'text-slate-400 italic'}`}>
+                {item.text || '(비어있음)'}
+                </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-10 flex flex-col items-center">
+           <Heart className="w-16 h-16 text-rose-400 fill-rose-400 animate-pulse drop-shadow-lg" />
+           <p className="text-rose-400 text-lg mt-4 font-bold">오늘 하루도 정말 멋졌어!</p>
+        </div>
+        
+        <button 
+          onClick={() => setViewMode('write')} 
+          className="w-full mt-8 py-4 text-slate-400 underline text-lg hover:text-rose-500 transition"
+        >
+          내용 다시 쓰기
+        </button>
+      </div>
+    </div>
+  );
+  };
+
+  return (
+    <div className="bg-rose-50 min-h-screen flex justify-center items-start pt-0 sm:pt-10 pb-10 font-sans selection:bg-rose-200">
+      {/* Import Cute Korean Font */}
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Gamja+Flower&display=swap');
+        .font-gamja { font-family: 'Gamja Flower', cursive; }
+        
+        @keyframes bounce-gentle {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(-5px); }
+        }
+        .animate-bounce-gentle { animation: bounce-gentle 2s infinite; }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #fca5a5; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #f43f5e; }
+      `}</style>
+
+      {/* Confetti Overlay */}
+      {showConfetti && (
+        <div className="fixed inset-0 pointer-events-none z-50 flex items-center justify-center overflow-hidden">
+            <div className="absolute inset-0 flex items-center justify-center">
+                <span className="text-6xl animate-bounce">🎉</span>
+                <span className="text-6xl animate-bounce delay-100 ml-4">💖</span>
+                <span className="text-6xl animate-bounce delay-200 ml-4">✨</span>
+            </div>
+        </div>
+      )}
+
+      <div className="w-full max-w-md bg-white sm:rounded-[2.5rem] shadow-2xl shadow-rose-200/50 overflow-hidden min-h-screen sm:min-h-[850px] relative border-[8px] border-white">
+        {isLoading ? (
+          <div className="flex flex-col items-center justify-center h-full gap-6 bg-rose-50">
+            <div className="relative">
+                <Heart className="w-20 h-20 text-rose-300 animate-ping absolute opacity-30" />
+                <Heart className="w-20 h-20 text-rose-400 animate-bounce relative" />
+            </div>
+            <span className="text-rose-500 text-2xl font-gamja animate-pulse">추억을 불러오는 중...</span>
+          </div>
+        ) : (
+          <>
+            {viewMode === 'calendar' && renderCalendar()}
+            {viewMode === 'write' && renderWrite()}
+            {viewMode === 'view' && renderView()}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
